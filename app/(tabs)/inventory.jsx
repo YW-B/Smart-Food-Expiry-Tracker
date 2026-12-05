@@ -1,107 +1,122 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  FlatList,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  View,
-  ScrollView,
   TouchableOpacity,
+  View,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import ScreenHeader from '@/components/ScreenHeader';
 import FoodItemCard from '@/components/FoodItemCard';
-import { colors, cardShadow } from '@/constants/theme';
+import SimpleButton from '@/components/SimpleButton';
+import SimplePickerModal from '@/components/SimplePickerModal';
+import { colors, cardShadow, spacing } from '@/constants/theme';
 import { getCardDate, getDaysLeft } from '@/utils/dateHelpers';
 import { getAllItems } from '@/database/itemDb';
 
-const filterOptions = [
+const statusFilters = [
   { label: 'All', value: 'all' },
   { label: 'Expiring Soon', value: 'soon' },
   { label: 'Expired', value: 'expired' },
 ];
 
+const sortOptions = ['Expiry Date', 'Name', 'Quantity'];
+
 export default function InventoryScreen() {
   const db = useSQLiteContext();
-  // El variables dol bey7afzo el search, el filter, wel sort elli el user ekhtarhom.
+  // El variables dol bey7afzo el search, el filters, wel sort elli el user ekhtarhom.
   const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState('all');
-  const [sortBy, setSortBy] = useState('expiry');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [sortBy, setSortBy] = useState('Expiry Date');
+  const [showSortPicker, setShowSortPicker] = useState(false);
+
+  const loadItems = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
+    try {
+      const savedItems = await getAllItems(db);
+      setItems(
+        savedItems.map((item) => ({
+          ...item,
+          daysLeft: getDaysLeft(item.expiryDate),
+          displayExpiryDate: getCardDate(item.expiryDate),
+        }))
+      );
+    } catch (_error) {
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [db]);
 
   useFocusEffect(
     useCallback(() => {
-      async function loadItems() {
-        try {
-          // Hena bngeb el items ma3 esm el category mn el database.
-          const savedItems = await getAllItems(db);
-
-          const readyItems = savedItems.map((item) => ({
-            ...item,
-            daysLeft: getDaysLeft(item.expiryDate),
-            displayExpiryDate: getCardDate(item.expiryDate),
-          }));
-          setItems(readyItems);
-        } catch (_error) {
-          setItems([]);
-        }
-      }
-
       loadItems();
-    }, [db])
+    }, [loadItems])
   );
 
-  const filteredItems = items.filter((item) => {
-    const matchesSearch =
-      item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.category.toLowerCase().includes(searchQuery.toLowerCase());
+  // Esm kol category mawgooda fel items, men gheir tekrar.
+  const categoryNames = useMemo(() => {
+    const names = items.map((item) => item.category);
+    return ['All', ...new Set(names)].sort((a, b) => {
+      if (a === 'All') return -1;
+      if (b === 'All') return 1;
+      return a.localeCompare(b);
+    });
+  }, [items]);
 
-    if (!matchesSearch) {
-      return false;
-    }
+  // useMemo 3ashan el list mat-et7asebsh tany ella lama el search aw el filters yet8ayaro.
+  const visibleItems = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
 
-    if (activeFilter === 'soon') {
-      return item.daysLeft >= 0 && item.daysLeft <= 7;
-    }
-    if (activeFilter === 'expired') {
-      return item.daysLeft < 0 || item.status === 'Discarded';
-    }
-    return true;
-  });
+    const filtered = items.filter((item) => {
+      if (query !== '' && !item.name.toLowerCase().includes(query)) {
+        return false;
+      }
+      if (categoryFilter !== 'All' && item.category !== categoryFilter) {
+        return false;
+      }
+      if (statusFilter === 'soon') {
+        return item.daysLeft >= 0 && item.daysLeft <= 7;
+      }
+      if (statusFilter === 'expired') {
+        return item.daysLeft < 0 || item.status === 'Discarded';
+      }
+      return true;
+    });
 
-  const sortedItems = [...filteredItems].sort((a, b) => {
-    if (sortBy === 'expiry') {
+    return filtered.sort((a, b) => {
+      if (sortBy === 'Name') {
+        return a.name.localeCompare(b.name);
+      }
+      if (sortBy === 'Quantity') {
+        return b.quantity - a.quantity;
+      }
       return a.daysLeft - b.daysLeft;
-    }
-    if (sortBy === 'name') {
-      return a.name.localeCompare(b.name);
-    }
-    if (sortBy === 'category') {
-      return a.category.localeCompare(b.category);
-    }
-    return 0;
-  });
+    });
+  }, [items, searchQuery, categoryFilter, statusFilter, sortBy]);
 
-  function changeSort() {
-    if (sortBy === 'expiry') {
-      setSortBy('name');
-      return;
-    }
-    if (sortBy === 'name') {
-      setSortBy('category');
-      return;
-    }
-    setSortBy('expiry');
+  const filtersActive =
+    searchQuery.trim() !== '' || categoryFilter !== 'All' || statusFilter !== 'all';
+
+  function clearFilters() {
+    setSearchQuery('');
+    setCategoryFilter('All');
+    setStatusFilter('all');
   }
 
-  function getSortLabel() {
-    if (sortBy === 'name') {
-      return 'Sort by: Name v';
-    }
-    if (sortBy === 'category') {
-      return 'Sort by: Category v';
-    }
-    return 'Sort by: Expiry Date v';
+  function chooseSort(option) {
+    setSortBy(option);
+    setShowSortPicker(false);
   }
 
   function openItem(itemId) {
@@ -111,74 +126,142 @@ export default function InventoryScreen() {
     });
   }
 
+  function renderItem({ item }) {
+    const badgeText = item.daysLeft < 0 ? 'exp' : `${item.daysLeft}d`;
+
+    return (
+      <FoodItemCard
+        item={item}
+        subtitle={`${item.category} - ${item.displayExpiryDate} - Qty ${item.quantity}`}
+        badge={badgeText}
+        onPress={() => openItem(item.id)}
+      />
+    );
+  }
+
+  const listHeader = (
+    <View>
+      <View style={styles.searchBarContainer}>
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search by item name"
+          placeholderTextColor={colors.mutedText}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          clearButtonMode="while-editing"
+          returnKeyType="search"
+        />
+      </View>
+
+      <View style={styles.filterRow}>
+        {statusFilters.map((option) => {
+          const isActive = statusFilter === option.value;
+          return (
+            <TouchableOpacity
+              key={option.value}
+              style={[styles.pill, isActive && styles.pillActive]}
+              onPress={() => setStatusFilter(option.value)}
+            >
+              <Text style={[styles.pillText, isActive && styles.pillTextActive]}>
+                {option.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      <ScrollView
+        horizontal={true}
+        showsHorizontalScrollIndicator={false}
+        style={styles.categoryScroll}
+        contentContainerStyle={styles.categoryRow}
+      >
+        {categoryNames.map((name) => {
+          const isActive = categoryFilter === name;
+          return (
+            <TouchableOpacity
+              key={name}
+              style={[styles.pill, styles.categoryPill, isActive && styles.pillActive]}
+              onPress={() => setCategoryFilter(name)}
+            >
+              <Text style={[styles.pillText, isActive && styles.pillTextActive]}>{name}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+
+      <View style={styles.resultRow}>
+        <Text style={styles.resultText}>
+          {visibleItems.length} {visibleItems.length === 1 ? 'item' : 'items'}
+        </Text>
+        <TouchableOpacity
+          style={styles.sortButton}
+          onPress={() => setShowSortPicker(true)}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.sortText}>Sort: {sortBy} v</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  function renderEmpty() {
+    if (items.length === 0) {
+      return (
+        <View style={styles.stateBox}>
+          <Text style={styles.stateTitle}>Your inventory is empty</Text>
+          <Text style={styles.stateText}>Tap + to add your first food item.</Text>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.stateBox}>
+        <Text style={styles.stateTitle}>No items match</Text>
+        <Text style={styles.stateText}>Try another search or category.</Text>
+        {filtersActive ? (
+          <SimpleButton title="Clear Filters" variant="secondary" onPress={clearFilters} />
+        ) : null}
+      </View>
+    );
+  }
+
+  let body;
+  if (loading && items.length === 0) {
+    body = (
+      <View style={styles.centerBox}>
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={styles.stateText}>Loading items...</Text>
+      </View>
+    );
+  } else if (loadError) {
+    body = (
+      <View style={styles.centerBox}>
+        <Text style={styles.stateTitle}>Could not load your items</Text>
+        <Text style={styles.stateText}>Something went wrong while reading the database.</Text>
+        <SimpleButton title="Retry" variant="primary" onPress={loadItems} />
+      </View>
+    );
+  } else {
+    body = (
+      <FlatList
+        data={visibleItems}
+        keyExtractor={(item) => String(item.id)}
+        renderItem={renderItem}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={renderEmpty}
+        contentContainerStyle={styles.listContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      />
+    );
+  }
+
   return (
     <View style={styles.container}>
       <ScreenHeader title="Inventory" />
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.searchBarContainer}>
-          <Text style={styles.searchIcon}>🔍</Text>
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search items"
-            placeholderTextColor="#777777"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            clearButtonMode="while-editing"
-          />
-        </View>
-
-        <View style={styles.filterRow}>
-          {filterOptions.map((option) => {
-            const isActive = activeFilter === option.value;
-
-            return (
-              <TouchableOpacity
-                key={option.value}
-                style={[styles.filterPill, isActive && styles.filterPillActive]}
-                onPress={() => setActiveFilter(option.value)}
-              >
-                <Text style={[styles.filterText, isActive && styles.filterTextActive]}>
-                  {option.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        <View style={styles.sortRow}>
-          <TouchableOpacity
-            style={styles.sortButton}
-            onPress={changeSort}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.sortText}>{getSortLabel()}</Text>
-          </TouchableOpacity>
-        </View>
-
-        {sortedItems.map((item) => {
-          const badgeText = item.daysLeft < 0 ? 'exp' : `${item.daysLeft}d`;
-
-          return (
-            <FoodItemCard
-              key={item.id}
-              item={item}
-              subtitle={`${item.category} - ${item.displayExpiryDate}`}
-              badge={badgeText}
-              onPress={() => openItem(item.id)}
-            />
-          );
-        })}
-
-        {sortedItems.length === 0 && (
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>No items found matching criteria.</Text>
-          </View>
-        )}
-      </ScrollView>
+      {body}
 
       <TouchableOpacity
         style={styles.fab}
@@ -188,6 +271,14 @@ export default function InventoryScreen() {
       >
         <Text style={styles.fabText}>+</Text>
       </TouchableOpacity>
+
+      <SimplePickerModal
+        visible={showSortPicker}
+        title="Sort Items By"
+        options={sortOptions}
+        onSelect={chooseSort}
+        onClose={() => setShowSortPicker(false)}
+      />
     </View>
   );
 }
@@ -197,9 +288,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  scrollContent: {
-    paddingHorizontal: 18,
-    paddingTop: 6,
+  listContent: {
+    paddingHorizontal: spacing.screen,
+    paddingTop: spacing.xs,
     paddingBottom: 100,
   },
   searchBarContainer: {
@@ -208,15 +299,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 16,
-    paddingHorizontal: 16,
-    height: 54,
-    marginBottom: 16,
+    paddingHorizontal: spacing.lg,
+    height: 52,
+    marginBottom: spacing.md,
     backgroundColor: colors.surface,
     ...cardShadow,
-  },
-  searchIcon: {
-    fontSize: 16,
-    marginRight: 8,
   },
   searchInput: {
     flex: 1,
@@ -225,38 +312,56 @@ const styles = StyleSheet.create({
   },
   filterRow: {
     flexDirection: 'row',
-    marginBottom: 14,
+    marginBottom: spacing.sm,
   },
-  filterPill: {
+  categoryScroll: {
+    marginBottom: spacing.md,
+  },
+  categoryRow: {
+    paddingRight: spacing.lg,
+  },
+  pill: {
+    minHeight: 40,
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 20,
-    paddingVertical: 9,
-    paddingHorizontal: 16,
-    marginRight: 8,
+    paddingHorizontal: 14,
+    marginRight: spacing.sm,
     backgroundColor: colors.surface,
   },
-  filterPillActive: {
+  categoryPill: {
+    minHeight: 36,
+  },
+  pillActive: {
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
-  filterText: {
+  pillText: {
     fontSize: 13,
     fontWeight: '600',
     color: colors.primaryDark,
   },
-  filterTextActive: {
+  pillTextActive: {
     color: colors.surface,
   },
-  sortRow: {
-    alignItems: 'flex-end',
-    marginBottom: 14,
+  resultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  resultText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.mutedText,
   },
   sortButton: {
+    minHeight: 40,
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 12,
-    paddingVertical: 8,
     paddingHorizontal: 14,
     backgroundColor: colors.surface,
   },
@@ -265,13 +370,29 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.primaryDark,
   },
-  emptyContainer: {
-    padding: 32,
-    alignItems: 'center',
+  stateBox: {
+    paddingVertical: 32,
+    alignItems: 'stretch',
   },
-  emptyText: {
+  centerBox: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xl,
+  },
+  stateTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.text,
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  stateText: {
     fontSize: 14,
+    lineHeight: 20,
     color: colors.mutedText,
+    textAlign: 'center',
+    marginTop: spacing.sm,
+    marginBottom: spacing.sm,
   },
   fab: {
     position: 'absolute',
@@ -281,7 +402,6 @@ const styles = StyleSheet.create({
     height: 60,
     borderRadius: 30,
     backgroundColor: colors.primary,
-    borderWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
     ...cardShadow,
