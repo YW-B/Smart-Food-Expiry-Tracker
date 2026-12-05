@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   ScrollView,
@@ -8,58 +8,64 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
 import ScreenHeader from '@/components/ScreenHeader';
-import SimpleButton from '@/components/SimpleButton';
 import SimplePickerModal from '@/components/SimplePickerModal';
 import { colors, cardShadow } from '@/constants/theme';
+import { getSettings, saveSetting } from '@/database/settingsDb';
+import { askNotificationPermission, syncReminders } from '@/utils/reminders';
 
-const reminderOptions = [
-  '1 day before',
-  '2 days before',
-  '3 days before',
-  '1 week before',
-];
+// El key hena howa el value elli bnsave-o fel database.
+const reminderLabels = {
+  '1': '1 day before',
+  '2': '2 days before',
+  '3': '3 days before',
+  '5': '5 days before',
+  '7': '1 week before',
+};
+const reminderOptions = Object.values(reminderLabels);
 const sortOptions = ['Expiry Date', 'Item Name', 'Category'];
 
 export default function SettingsScreen() {
+  const db = useSQLiteContext();
   // El variables dol bey7afzo el settings elli el user ekhtarha.
   const [expiryAlerts, setExpiryAlerts] = useState(true);
-  const [remindDays, setRemindDays] = useState('2 days before');
+  const [remindDays, setRemindDays] = useState('2');
   const [showRemindPicker, setShowRemindPicker] = useState(false);
-  const [calendarConnected, setCalendarConnected] = useState(false);
-  const [syncToCalendar, setSyncToCalendar] = useState(false);
   const [defaultSort, setDefaultSort] = useState('Expiry Date');
   const [showSortPicker, setShowSortPicker] = useState(false);
 
-  function toggleAlerts() {
-    setExpiryAlerts(!expiryAlerts);
-  }
-
-  function connectCalendar() {
-    Alert.alert(
-      'Google Calendar Integration',
-      'Google Calendar OAuth 2.0 integration will be connected in the external services phase.\n\nSimulating connection now.',
-      [
-        {
-          text: 'OK',
-          onPress: () => {
-            setCalendarConnected(true);
-            setSyncToCalendar(true);
-          },
-        },
-      ]
-    );
-  }
-
-  function toggleCalendarSync() {
-    if (!calendarConnected) {
-      Alert.alert(
-        'Calendar Not Connected',
-        'Please connect your Google Calendar account first.'
-      );
-      return;
+  useEffect(() => {
+    async function loadSettings() {
+      try {
+        // Hena bngeb el settings el mahfoza lama el screen tefta7.
+        const savedSettings = await getSettings(db);
+        setExpiryAlerts(savedSettings.expiryAlerts === 'true');
+        setRemindDays(savedSettings.remindDays);
+        setDefaultSort(savedSettings.defaultSort);
+      } catch (_error) {
+        Alert.alert('Error', 'Could not load your settings.');
+      }
     }
-    setSyncToCalendar(!syncToCalendar);
+
+    loadSettings();
+  }, [db]);
+
+  async function toggleAlerts() {
+    const newValue = !expiryAlerts;
+    setExpiryAlerts(newValue);
+
+    try {
+      await saveSetting(db, 'expiryAlerts', newValue);
+
+      // Law el user fata7 el alerts nesaal 3ala el permission.
+      if (newValue) {
+        await askNotificationPermission();
+      }
+      await syncReminders(db);
+    } catch (_error) {
+      Alert.alert('Error', 'Could not save this setting.');
+    }
   }
 
   function showAbout() {
@@ -69,14 +75,30 @@ export default function SettingsScreen() {
     );
   }
 
-  function chooseReminder(option) {
-    setRemindDays(option);
+  async function chooseReminder(option) {
+    const newValue = Object.keys(reminderLabels).find(
+      (key) => reminderLabels[key] === option
+    );
+    setRemindDays(newValue);
     setShowRemindPicker(false);
+
+    try {
+      await saveSetting(db, 'remindDays', newValue);
+      await syncReminders(db);
+    } catch (_error) {
+      Alert.alert('Error', 'Could not save this setting.');
+    }
   }
 
-  function chooseSort(option) {
+  async function chooseSort(option) {
     setDefaultSort(option);
     setShowSortPicker(false);
+
+    try {
+      await saveSetting(db, 'defaultSort', option);
+    } catch (_error) {
+      Alert.alert('Error', 'Could not save this setting.');
+    }
   }
 
   return (
@@ -110,43 +132,11 @@ export default function SettingsScreen() {
           onPress={() => setShowRemindPicker(true)}
           activeOpacity={0.7}
         >
-          <Text style={styles.settingLabel}>Remind me: {remindDays}</Text>
+          <Text style={styles.settingLabel}>
+            Remind me: {reminderLabels[remindDays]}
+          </Text>
           <Text style={styles.dropdownArrow}>v</Text>
         </TouchableOpacity>
-
-        <Text style={[styles.sectionHeading, styles.laterSection]}>
-          Google Calendar
-        </Text>
-
-        <SimpleButton
-          title={
-            calendarConnected
-              ? 'Google Calendar Connected'
-              : 'Connect Google Calendar'
-          }
-          variant="primary"
-          onPress={connectCalendar}
-        />
-
-        <View style={styles.settingCard}>
-          <Text style={styles.settingLabel}>Sync reminders to calendar</Text>
-          <TouchableOpacity
-            style={[
-              styles.toggleButton,
-              syncToCalendar ? styles.toggleOn : styles.toggleOff,
-            ]}
-            onPress={toggleCalendarSync}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.toggleText}>
-              {syncToCalendar ? 'On' : 'Off'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <Text style={styles.lastSyncedText}>
-          {calendarConnected ? 'Last synced: Just now' : 'Last synced: 23 Oct'}
-        </Text>
 
         <Text style={[styles.sectionHeading, styles.laterSection]}>General</Text>
 
@@ -268,12 +258,5 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: colors.primary,
     marginLeft: 8,
-  },
-  lastSyncedText: {
-    fontSize: 12,
-    color: colors.mutedText,
-    marginTop: 6,
-    marginBottom: 10,
-    paddingHorizontal: 4,
   },
 });

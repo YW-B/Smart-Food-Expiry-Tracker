@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   ScrollView,
   StyleSheet,
@@ -8,71 +9,106 @@ import {
   View,
 } from 'react-native';
 import ScreenHeader from '@/components/ScreenHeader';
+import SimpleButton from '@/components/SimpleButton';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { colors, cardShadow } from '@/constants/theme';
-import { createExpiryNotifications } from '@/database/database';
+import {
+  getNotificationRows,
+  markAllNotificationsRead,
+  markNotificationRead,
+  refreshNotificationRows,
+} from '@/database/notificationDb';
+import { getSettings, saveSetting } from '@/database/settingsDb';
 import { getCardDate, getDaysLeft, getTodayDatabaseDate } from '@/utils/dateHelpers';
+import { askNotificationPermission, syncReminders } from '@/utils/reminders';
 
 export default function NotificationsScreen() {
   const db = useSQLiteContext();
   // El list de state 3ashan "Mark all as read" beyghayar kol notification.
   const [notifications, setNotifications] = useState([]);
   const [alertsEnabled, setAlertsEnabled] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      setErrorMessage('');
+
+      const settings = await getSettings(db);
+      setAlertsEnabled(settings.expiryAlerts === 'true');
+
+      await refreshNotificationRows(db, settings.remindDays);
+      const savedNotifications = await getNotificationRows(db);
+
+      const today = getTodayDatabaseDate();
+      const readyNotifications = savedNotifications.map((item) => {
+        const daysLeft = getDaysLeft(item.expiryDate);
+        let title = `${item.name} expires in ${daysLeft} days`;
+
+        if (daysLeft < 0) {
+          title = `${item.name} has expired`;
+        } else if (daysLeft === 0) {
+          title = `${item.name} expires today`;
+        } else if (daysLeft === 1) {
+          title = `${item.name} expires tomorrow`;
+        }
+
+        return {
+          ...item,
+          title,
+          isRead: item.isRead === 1,
+          section: item.notifyDate === today ? 'Today' : 'Earlier',
+          time: item.notifyDate === today ? 'Today' : getCardDate(item.notifyDate),
+        };
+      });
+      setNotifications(readyNotifications);
+    } catch (_error) {
+      setNotifications([]);
+      setErrorMessage('Could not load your alerts. Please try again.');
+    }
+
+    setLoading(false);
+
+    // El reminders bta3et el telephone bnsyncha b3d ma el list tazhar.
+    try {
+      await askNotificationPermission();
+      await syncReminders(db);
+    } catch (_error) {
+      // Law el reminders fashlet, el list lesa shaghala.
+    }
+  }, [db]);
 
   useFocusEffect(
     useCallback(() => {
-      async function loadNotifications() {
-        try {
-          await createExpiryNotifications(db);
-
-          // Hena bngeb el alerts ma3 data el item mn el database.
-          const savedNotifications = await db.getAllAsync(`
-            SELECT Notification.*, Item.name, Item.expiryDate
-            FROM Notification
-            JOIN Item ON Notification.itemId = Item.id
-            ORDER BY Notification.notifyDate DESC, Notification.id DESC
-          `);
-
-          const today = getTodayDatabaseDate();
-          const readyNotifications = savedNotifications.map((item) => {
-            const daysLeft = getDaysLeft(item.expiryDate);
-            let title = `${item.name} expires in ${daysLeft} days`;
-
-            if (daysLeft < 0) {
-              title = `${item.name} has expired`;
-            } else if (daysLeft === 0) {
-              title = `${item.name} expires today`;
-            } else if (daysLeft === 1) {
-              title = `${item.name} expires tomorrow`;
-            }
-
-            return {
-              ...item,
-              title,
-              isRead: item.isRead === 1,
-              section: item.notifyDate === today ? 'Today' : 'Earlier',
-              time: item.notifyDate === today ? 'Today' : getCardDate(item.notifyDate),
-            };
-          });
-          setNotifications(readyNotifications);
-        } catch (_error) {
-          setNotifications([]);
-        }
-      }
-
       loadNotifications();
-    }, [db])
+    }, [loadNotifications])
   );
 
-  function toggleAlerts() {
-    setAlertsEnabled(!alertsEnabled);
+  function retryLoading() {
+    setLoading(true);
+    loadNotifications();
+  }
+
+  async function toggleAlerts() {
+    const newValue = !alertsEnabled;
+    setAlertsEnabled(newValue);
+
+    try {
+      await saveSetting(db, 'expiryAlerts', newValue);
+      if (newValue) {
+        await askNotificationPermission();
+      }
+      await syncReminders(db);
+    } catch (_error) {
+      setAlertsEnabled(!newValue);
+      Alert.alert('Error', 'Could not change the alerts setting.');
+    }
   }
 
   async function markAllAsRead() {
     try {
-      // Hena bn3alem kol el notifications enha et2aret.
-      await db.runAsync('UPDATE Notification SET isRead = 1');
+      await markAllNotificationsRead(db);
       setNotifications((currentNotifications) =>
         currentNotifications.map((item) => ({ ...item, isRead: true }))
       );
@@ -84,10 +120,7 @@ export default function NotificationsScreen() {
 
   async function showNotification(notification) {
     try {
-      await db.runAsync(
-        'UPDATE Notification SET isRead = 1 WHERE id = ?',
-        notification.id
-      );
+      await markNotificationRead(db, notification.id);
       setNotifications((currentNotifications) =>
         currentNotifications.map((item) =>
           item.id === notification.id ? { ...item, isRead: true } : item
@@ -116,31 +149,67 @@ export default function NotificationsScreen() {
     </TouchableOpacity>
   );
 
-  return (
-    <View style={styles.container}>
-      <ScreenHeader
-        title="Notifications"
-        showBack={false}
-        rightElement={alertsBadge}
-      />
+  function renderContent() {
+    if (loading) {
+      return (
+        <View style={styles.messageBox}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={styles.messageText}>Loading your alerts...</Text>
+        </View>
+      );
+    }
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
+    if (errorMessage) {
+      return (
+        <View style={styles.messageBox}>
+          <Text style={styles.messageTitle}>Something went wrong</Text>
+          <Text style={styles.messageText}>{errorMessage}</Text>
+          <SimpleButton
+            title="Retry"
+            variant="primary"
+            onPress={retryLoading}
+            style={styles.retryButton}
+          />
+        </View>
+      );
+    }
+
+    if (notifications.length === 0) {
+      return (
+        <View style={styles.messageBox}>
+          <Text style={styles.messageTitle}>No alerts yet</Text>
+          <Text style={styles.messageText}>
+            When an item is close to its expiry date, it will show up here.
+          </Text>
+        </View>
+      );
+    }
+
+    return (
+      <>
         <View style={styles.markReadRow}>
           <TouchableOpacity onPress={markAllAsRead} activeOpacity={0.7}>
             <Text style={styles.markReadText}>Mark all as read</Text>
           </TouchableOpacity>
         </View>
 
-        {sections.map((sectionName, sectionIndex) => (
-          <View key={sectionName} style={sectionIndex > 0 ? styles.laterSection : null}>
-            <Text style={styles.sectionHeader}>{sectionName}</Text>
+        {sections.map((sectionName) => {
+          const sectionItems = notifications.filter(
+            (item) => item.section === sectionName
+          );
 
-            {notifications
-              .filter((item) => item.section === sectionName)
-              .map((item) => (
+          if (sectionItems.length === 0) {
+            return null;
+          }
+
+          return (
+            <View
+              key={sectionName}
+              style={sectionName === 'Earlier' ? styles.laterSection : null}
+            >
+              <Text style={styles.sectionHeader}>{sectionName}</Text>
+
+              {sectionItems.map((item) => (
                 <TouchableOpacity
                   key={item.id}
                   style={[
@@ -159,8 +228,26 @@ export default function NotificationsScreen() {
                   <Text style={styles.notificationTime}>{item.time}</Text>
                 </TouchableOpacity>
               ))}
-          </View>
-        ))}
+            </View>
+          );
+        })}
+      </>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <ScreenHeader
+        title="Notifications"
+        showBack={false}
+        rightElement={alertsBadge}
+      />
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {renderContent()}
       </ScrollView>
     </View>
   );
@@ -209,6 +296,28 @@ const styles = StyleSheet.create({
   },
   laterSection: {
     marginTop: 24,
+  },
+  messageBox: {
+    alignItems: 'center',
+    paddingVertical: 60,
+    paddingHorizontal: 20,
+  },
+  messageTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.text,
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  messageText: {
+    fontSize: 14,
+    color: colors.mutedText,
+    marginTop: 8,
+    textAlign: 'center',
+  },
+  retryButton: {
+    marginTop: 18,
+    minWidth: 140,
   },
   notificationCard: {
     flexDirection: 'row',
