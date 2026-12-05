@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import ScreenHeader from '@/components/ScreenHeader';
 import NumberCard from '@/components/NumberCard';
+import StateView from '@/components/StateView';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { colors, cardShadow } from '@/constants/theme';
@@ -80,8 +81,12 @@ export default function StatisticsScreen() {
     wasteRate: 'N/A',
     chartData: [],
   });
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   const loadStatistics = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
     try {
       // Hena bngeb el consumed wel discarded 7asab el period.
       const items = await getFinishedItemsSince(db, getPeriodStart(selectedPeriod));
@@ -100,6 +105,9 @@ export default function StatisticsScreen() {
       });
     } catch (_error) {
       setStats({ consumed: 0, discarded: 0, wasteRate: 'N/A', chartData: [] });
+      setLoadError(true);
+    } finally {
+      setLoading(false);
     }
   }, [db, selectedPeriod]);
 
@@ -145,6 +153,26 @@ export default function StatisticsScreen() {
             </TouchableOpacity>
           ))}
         </View>
+
+        {loadError ? (
+          <StateView
+            title="Could not load statistics"
+            message="Something went wrong while reading the database."
+            actionTitle="Retry"
+            onAction={loadStatistics}
+          />
+        ) : null}
+
+        {loading && totalFinished === 0 && !loadError ? (
+          <StateView loading={true} message="Loading statistics..." />
+        ) : null}
+
+        {!loading && !loadError && totalFinished === 0 ? (
+          <StateView
+            title={`Nothing finished this ${selectedPeriod.toLowerCase()}`}
+            message="Mark items as Consumed or Discarded in Item Details to see your stats here."
+          />
+        ) : null}
 
         <View style={styles.statsRow}>
           <NumberCard

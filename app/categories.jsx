@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import ScreenHeader from '@/components/ScreenHeader';
 import SimpleButton from '@/components/SimpleButton';
+import StateView from '@/components/StateView';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { colors, cardShadow } from '@/constants/theme';
@@ -29,14 +30,20 @@ export default function CategoriesScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [editingCategory, setEditingCategory] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   const loadCategories = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
     try {
       // Hena bngeb el categories ma3 3adad el items fel category.
       const savedCategories = await getCategoriesWithCount(db);
       setCategories(savedCategories);
     } catch (_error) {
-      Alert.alert('Error', 'Could not load categories.');
+      setLoadError(true);
+    } finally {
+      setLoading(false);
     }
   }, [db]);
 
@@ -131,6 +138,26 @@ export default function CategoriesScreen() {
       <ScreenHeader title="Categories" showBack={true} />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
+        {loading && categories.length === 0 ? (
+          <StateView loading={true} message="Loading categories..." />
+        ) : null}
+
+        {loadError ? (
+          <StateView
+            title="Could not load categories"
+            message="Something went wrong while reading the database."
+            actionTitle="Retry"
+            onAction={loadCategories}
+          />
+        ) : null}
+
+        {!loading && !loadError && categories.length === 0 ? (
+          <StateView
+            title="No categories yet"
+            message="Tap Add Category to create your first one."
+          />
+        ) : null}
+
         {categories.map((category) => (
           <View key={category.id} style={styles.categoryCard}>
             <Text style={styles.categoryTitle}>

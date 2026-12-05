@@ -13,6 +13,7 @@ import ScreenHeader from '@/components/ScreenHeader';
 import SimpleInput from '@/components/SimpleInput';
 import SimpleButton from '@/components/SimpleButton';
 import SimplePickerModal from '@/components/SimplePickerModal';
+import StateView from '@/components/StateView';
 import { colors, cardShadow } from '@/constants/theme';
 import {
   addItemNotification,
@@ -46,6 +47,8 @@ export default function ItemDetailsScreen() {
   const [expiryDate, setExpiryDate] = useState('');
   const [barcode, setBarcode] = useState('');
   const [status, setStatus] = useState('Active');
+  const [loadError, setLoadError] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
     async function loadItem() {
@@ -56,6 +59,7 @@ export default function ItemDetailsScreen() {
         return;
       }
 
+      setLoadError(false);
       try {
         // Hena bngeb el item bel id beta3o w bngeb el categories.
         const savedItem = await getItemById(db, itemId);
@@ -77,12 +81,12 @@ export default function ItemDetailsScreen() {
         setStatus(savedItem.status);
         setItemFound(true);
       } catch (_error) {
-        Alert.alert('Error', 'Could not load this item.');
+        setLoadError(true);
       }
     }
 
     loadItem();
-  }, [db, itemId]);
+  }, [db, itemId, reloadCount]);
 
   function decreaseQuantity() {
     if (quantity > 1) {
@@ -178,9 +182,16 @@ export default function ItemDetailsScreen() {
     return (
       <View style={styles.container}>
         <ScreenHeader title="Item Details" showBack={true} />
-        <View style={styles.messageContainer}>
-          <Text style={styles.messageText}>Loading item...</Text>
-        </View>
+        {loadError ? (
+          <StateView
+            title="Could not load this item"
+            message="Something went wrong while reading the database."
+            actionTitle="Retry"
+            onAction={() => setReloadCount(reloadCount + 1)}
+          />
+        ) : (
+          <StateView loading={true} message="Loading item..." />
+        )}
       </View>
     );
   }
@@ -330,15 +341,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingTop: 8,
     paddingBottom: 40,
-  },
-  messageContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  messageText: {
-    fontSize: 15,
-    color: colors.mutedText,
   },
   fieldGroup: {
     marginBottom: 16,
