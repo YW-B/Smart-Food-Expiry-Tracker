@@ -1,32 +1,40 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { router } from 'expo-router';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import ScreenHeader from '@/components/ScreenHeader';
 import SimpleButton from '@/components/SimpleButton';
-import { colors, cardShadow } from '@/constants/theme';
+import { colors, cardShadow, spacing } from '@/constants/theme';
+
+const barcodeTypes = ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'qr'];
 
 export default function ScannerScreen() {
+  const [permission, requestPermission] = useCameraPermissions();
   // El variable da bey7faz el flash sh8al wala ma2fool.
   const [flashOn, setFlashOn] = useState(false);
-  const detectedProduct = 'Fresh Milk 1L';
-  const detectedBarcode = '5012345678900';
+  // useRef 3ashan el scan may7salsh marteen wara ba3d.
+  const hasScanned = useRef(false);
 
   function toggleFlash() {
     setFlashOn(!flashOn);
   }
 
-  function useScannedItem() {
+  function handleBarcodeScanned(result) {
+    if (hasScanned.current || !result.data) {
+      return;
+    }
+    hasScanned.current = true;
+    setFlashOn(false);
+
     router.replace({
       pathname: '/add-item',
-      params: {
-        scannedName: detectedProduct,
-        scannedBarcode: detectedBarcode,
-      },
+      params: { scannedBarcode: String(result.data) },
     });
   }
 
@@ -34,43 +42,71 @@ export default function ScannerScreen() {
     router.back();
   }
 
+  function renderCameraArea() {
+    if (!permission) {
+      return (
+        <View style={styles.messageBox}>
+          <ActivityIndicator color={colors.surface} />
+          <Text style={styles.messageText}>Checking camera permission...</Text>
+        </View>
+      );
+    }
+
+    if (!permission.granted) {
+      return (
+        <View style={styles.messageBox}>
+          <Text style={styles.messageTitle}>Camera access needed</Text>
+          <Text style={styles.messageText}>
+            {permission.canAskAgain
+              ? 'Allow the camera so the app can read the barcode.'
+              : 'Camera access is off. Turn it on from your phone settings, or enter the item manually.'}
+          </Text>
+          {permission.canAskAgain ? (
+            <SimpleButton
+              title="Allow Camera"
+              variant="secondary"
+              onPress={requestPermission}
+              style={styles.permissionButton}
+            />
+          ) : null}
+        </View>
+      );
+    }
+
+    return (
+      <>
+        <CameraView
+          style={StyleSheet.absoluteFill}
+          facing="back"
+          enableTorch={flashOn}
+          barcodeScannerSettings={{ barcodeTypes }}
+          onBarcodeScanned={handleBarcodeScanned}
+        />
+
+        <TouchableOpacity
+          style={[styles.flashButton, flashOn && styles.flashButtonActive]}
+          onPress={toggleFlash}
+          activeOpacity={0.7}
+          accessibilityLabel={flashOn ? 'Turn flash off' : 'Turn flash on'}
+        >
+          <Text style={styles.flashText}>{flashOn ? 'ON' : 'F'}</Text>
+        </TouchableOpacity>
+
+        <View style={styles.scanningFrame} pointerEvents="none" />
+      </>
+    );
+  }
+
   return (
     <View style={styles.container}>
       <ScreenHeader title="Scan Barcode" showBack={true} />
 
       <View style={styles.content}>
-        <View style={styles.viewfinder}>
-          <TouchableOpacity
-            style={[styles.flashButton, flashOn && styles.flashButtonActive]}
-            onPress={toggleFlash}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.flashText}>{flashOn ? '⚡' : 'F'}</Text>
-          </TouchableOpacity>
-
-          <View style={styles.scanningFrame}>
-            <Text style={styles.scanningFrameText}>Scanning frame</Text>
-          </View>
-
-          <Text style={styles.viewfinderSubtext}>Camera viewfinder</Text>
-        </View>
+        <View style={styles.viewfinder}>{renderCameraArea()}</View>
 
         <Text style={styles.instructionText}>
-          Point the camera at the barcode
+          Point the camera at the barcode. The barcode number will be filled in for you.
         </Text>
-
-        <View style={styles.detectedCard}>
-          <Text style={styles.detectedProductText}>
-            Product: {detectedProduct}
-          </Text>
-
-          <SimpleButton
-            title="Use This Item"
-            variant="primary"
-            onPress={useScannedItem}
-            style={styles.useItemButton}
-          />
-        </View>
 
         <TouchableOpacity
           style={styles.manualLinkContainer}
@@ -90,33 +126,49 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    paddingHorizontal: 18,
-    paddingBottom: 18,
+    paddingHorizontal: spacing.screen,
+    paddingBottom: spacing.screen,
     alignItems: 'center',
-    justifyContent: 'space-between',
   },
   viewfinder: {
     width: '100%',
-    height: 340,
+    height: 360,
     backgroundColor: colors.primaryDark,
-    borderWidth: 0,
     borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
-    padding: 16,
     overflow: 'hidden',
     ...cardShadow,
+  },
+  messageBox: {
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  messageTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.surface,
+    marginBottom: 8,
+  },
+  messageText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.primarySoft,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  permissionButton: {
+    marginTop: 16,
+    alignSelf: 'stretch',
   },
   flashButton: {
     position: 'absolute',
     top: 14,
     right: 14,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: colors.surface,
-    borderWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -124,7 +176,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
   },
   flashText: {
-    fontSize: 16,
+    fontSize: 13,
     fontWeight: 'bold',
     color: colors.primaryDark,
   },
@@ -135,52 +187,23 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderColor: colors.surface,
     borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  scanningFrameText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: colors.surface,
-  },
-  viewfinderSubtext: {
-    position: 'absolute',
-    bottom: 16,
-    fontSize: 13,
-    color: colors.primarySoft,
   },
   instructionText: {
     fontSize: 14,
+    lineHeight: 20,
     color: colors.mutedText,
-    marginVertical: 12,
+    marginVertical: spacing.md,
     textAlign: 'center',
   },
-  detectedCard: {
-    width: '100%',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 20,
-    padding: 18,
-    backgroundColor: colors.surface,
-    ...cardShadow,
-  },
-  detectedProductText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: colors.text,
-    marginBottom: 12,
-  },
-  useItemButton: {
-    marginVertical: 0,
-  },
   manualLinkContainer: {
-    paddingVertical: 12,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
   },
   manualLinkText: {
-    fontSize: 14,
+    fontSize: 15,
     color: colors.primary,
-    fontWeight: '500',
+    fontWeight: '600',
     textDecorationLine: 'underline',
   },
 });
