@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   ScrollView,
@@ -14,7 +14,15 @@ import SimpleInput from '@/components/SimpleInput';
 import SimpleButton from '@/components/SimpleButton';
 import SimplePickerModal from '@/components/SimplePickerModal';
 import { colors, cardShadow } from '@/constants/theme';
-import { getDatabaseDate, getDaysLeft, getTodayDatabaseDate } from '@/utils/dateHelpers';
+import {
+  findDuplicateItem,
+  getCategories,
+  insertItem,
+  insertNotificationRow,
+} from '@/database/addItemDb';
+import { getDatabaseDate, getDaysLeft } from '@/utils/dateHelpers';
+import { syncReminders } from '@/utils/reminders';
+import { validateItem } from '@/utils/validation';
 
 const units = ['pcs', 'L', 'kg', 'g', 'pack', 'loaf', 'can'];
 
@@ -34,14 +42,19 @@ export default function AddItemScreen() {
   const [barcode, setBarcode] = useState(
     params.scannedBarcode ? String(params.scannedBarcode) : ''
   );
+  const [showErrors, setShowErrors] = useState(false);
+
+  // El errors betet7seb kol ma el user yekteb, w betban ba3d awel Save.
+  const errors = useMemo(
+    () => validateItem({ name, category, quantity, unit, expiryDate }),
+    [name, category, quantity, unit, expiryDate]
+  );
+  const visibleErrors = showErrors ? errors : {};
 
   useEffect(() => {
     async function loadCategories() {
       try {
-        // Hena bngeb el categories mn el database.
-        const savedCategories = await db.getAllAsync(
-          'SELECT * FROM Category ORDER BY name'
-        );
+        const savedCategories = await getCategories(db);
         setCategories(savedCategories);
       } catch (_error) {
         Alert.alert('Error', 'Could not load categories.');
@@ -51,34 +64,46 @@ export default function AddItemScreen() {
     loadCategories();
   }, [db]);
 
+  async function saveToDatabase(selectedCategory, databaseDate) {
+    try {
+      const newItemId = await insertItem(db, {
+        name: name.trim(),
+        categoryId: selectedCategory.id,
+        quantity: Number(quantity),
+        unit,
+        expiryDate: databaseDate,
+        barcode: barcode.trim(),
+      });
+
+      if (getDaysLeft(databaseDate) <= 7) {
+        await insertNotificationRow(db, newItemId);
+      }
+    } catch (_error) {
+      Alert.alert('Error', 'Could not save the item. Please try again.');
+      return;
+    }
+
+    // El reminders bnzabatha b3d ma el item yet7afez.
+    try {
+      await syncReminders(db);
+    } catch (_error) {
+      // Law el reminders fashlet, el item et7afaz wel app kamel.
+    }
+
+    Alert.alert('Item Saved', `"${name.trim()}" has been added to your inventory!`, [
+      { text: 'OK', onPress: () => router.back() },
+    ]);
+  }
+
   async function saveItem() {
-    if (name.trim() === '') {
-      Alert.alert('Missing Field', 'Please enter an item name.');
-      return;
-    }
-    if (!category) {
-      Alert.alert('Missing Field', 'Please select a food category.');
-      return;
-    }
-    if (quantity === '' || isNaN(Number(quantity)) || Number(quantity) <= 0) {
-      Alert.alert('Invalid Field', 'Please enter a valid quantity greater than 0.');
-      return;
-    }
-    if (!unit) {
-      Alert.alert('Missing Field', 'Please select a unit of measurement.');
-      return;
-    }
-    if (expiryDate.trim() === '') {
-      Alert.alert('Missing Field', 'Please enter an expiry date (e.g. DD / MM / YYYY).');
+    setShowErrors(true);
+
+    // Law fe error, mesh bn7ofz 7aga.
+    if (Object.keys(errors).length > 0) {
       return;
     }
 
     const databaseDate = getDatabaseDate(expiryDate);
-    if (!databaseDate) {
-      Alert.alert('Invalid Field', 'Please enter a real date as DD / MM / YYYY.');
-      return;
-    }
-
     const selectedCategory = categories.find((item) => item.name === category);
     if (!selectedCategory) {
       Alert.alert('Invalid Field', 'Please select a valid category.');
@@ -86,36 +111,33 @@ export default function AddItemScreen() {
     }
 
     try {
-      // Hena bn7faz el item fel SQLite.
-      const result = await db.runAsync(
-        `INSERT INTO Item
-          (name, categoryId, quantity, unit, expiryDate, barcode, status, createdAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      const duplicateItem = await findDuplicateItem(
+        db,
         name.trim(),
         selectedCategory.id,
-        Number(quantity),
-        unit,
-        databaseDate,
-        barcode.trim(),
-        'Active',
-        getTodayDatabaseDate()
+        databaseDate
       );
 
-      if (getDaysLeft(databaseDate) <= 7) {
-        await db.runAsync(
-          `INSERT OR IGNORE INTO Notification (itemId, notifyDate, isSent, isRead)
-           VALUES (?, ?, 1, 0)`,
-          result.lastInsertRowId,
-          getTodayDatabaseDate()
+      if (duplicateItem) {
+        Alert.alert(
+          'Possible Duplicate',
+          `You already have "${name.trim()}" in ${category} with the same expiry date. Add it anyway?`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Add Anyway',
+              onPress: () => saveToDatabase(selectedCategory, databaseDate),
+            },
+          ]
         );
+        return;
       }
-
-      Alert.alert('Item Saved', `"${name.trim()}" has been added to your inventory!`, [
-        { text: 'OK', onPress: () => router.back() },
-      ]);
     } catch (_error) {
-      Alert.alert('Error', 'Could not save the item. Please try again.');
+      Alert.alert('Error', 'Could not check your inventory. Please try again.');
+      return;
     }
+
+    await saveToDatabase(selectedCategory, databaseDate);
   }
 
   function fillDateOneWeekFromNow() {
@@ -146,7 +168,7 @@ export default function AddItemScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.fieldGroup}>
+        <View style={styles.fieldGroupWithRow}>
           <Text style={styles.label}>Item Name</Text>
           <View style={styles.row}>
             <View style={styles.inputBesideButton}>
@@ -167,12 +189,15 @@ export default function AddItemScreen() {
               <Text style={styles.scanButtonText}>Barcode</Text>
             </TouchableOpacity>
           </View>
+          {visibleErrors.name ? (
+            <Text style={styles.errorText}>{visibleErrors.name}</Text>
+          ) : null}
         </View>
 
         <View style={styles.fieldGroup}>
           <Text style={styles.label}>Category</Text>
           <TouchableOpacity
-            style={styles.pickerBox}
+            style={[styles.pickerBox, visibleErrors.category && styles.fieldWithError]}
             onPress={() => setShowCategoryPicker(true)}
             activeOpacity={0.7}
           >
@@ -181,9 +206,12 @@ export default function AddItemScreen() {
             </Text>
             <Text style={styles.dropdownArrow}>v</Text>
           </TouchableOpacity>
+          {visibleErrors.category ? (
+            <Text style={styles.errorText}>{visibleErrors.category}</Text>
+          ) : null}
         </View>
 
-        <View style={styles.row}>
+        <View style={styles.rowTop}>
           <View style={styles.inputBesideButton}>
             <Text style={styles.label}>Quantity</Text>
             <SimpleInput
@@ -193,12 +221,15 @@ export default function AddItemScreen() {
               keyboardType="numeric"
               style={styles.inputWithoutMargin}
             />
+          {visibleErrors.quantity ? (
+            <Text style={styles.errorText}>{visibleErrors.quantity}</Text>
+          ) : null}
           </View>
 
           <View style={styles.halfWidth}>
             <Text style={styles.label}>Unit</Text>
             <TouchableOpacity
-              style={styles.pickerBox}
+              style={[styles.pickerBox, visibleErrors.unit && styles.fieldWithError]}
               onPress={() => setShowUnitPicker(true)}
               activeOpacity={0.7}
             >
@@ -207,10 +238,13 @@ export default function AddItemScreen() {
               </Text>
               <Text style={styles.dropdownArrow}>v</Text>
             </TouchableOpacity>
+          {visibleErrors.unit ? (
+            <Text style={styles.errorText}>{visibleErrors.unit}</Text>
+          ) : null}
           </View>
         </View>
 
-        <View style={styles.fieldGroup}>
+        <View style={styles.fieldGroupWithRow}>
           <Text style={styles.label}>Expiry Date</Text>
           <View style={styles.row}>
             <View style={styles.inputBesideButton}>
@@ -230,6 +264,9 @@ export default function AddItemScreen() {
               <Text style={styles.calButtonText}>cal</Text>
             </TouchableOpacity>
           </View>
+          {visibleErrors.expiryDate ? (
+            <Text style={styles.errorText}>{visibleErrors.expiryDate}</Text>
+          ) : null}
         </View>
 
         <View style={styles.fieldGroup}>
@@ -296,10 +333,26 @@ const styles = StyleSheet.create({
     color: colors.text,
     marginBottom: 6,
   },
+  // Nafs el masafa el adeema (16 + 16), bas el error yeb2a ta7t el input 3ala tool.
+  fieldGroupWithRow: {
+    marginBottom: 32,
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  rowTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     marginBottom: 16,
+  },
+  errorText: {
+    fontSize: 12,
+    color: colors.danger,
+    marginTop: 6,
+  },
+  fieldWithError: {
+    borderColor: colors.danger,
   },
   inputBesideButton: {
     flex: 1,
