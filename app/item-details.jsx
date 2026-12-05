@@ -13,7 +13,17 @@ import ScreenHeader from '@/components/ScreenHeader';
 import SimpleInput from '@/components/SimpleInput';
 import SimpleButton from '@/components/SimpleButton';
 import SimplePickerModal from '@/components/SimplePickerModal';
-import { colors, cardShadow } from '@/constants/theme';
+import StateView from '@/components/StateView';
+import { colors, cardShadow, spacing } from '@/constants/theme';
+import {
+  addItemNotification,
+  deleteItem as removeItem,
+  getItemById,
+  removeItemNotification,
+  updateItem,
+} from '@/database/itemDb';
+import { getAllCategories } from '@/database/categoryDb';
+import { syncReminders } from '@/utils/reminders';
 import {
   getDatabaseDate,
   getDaysLeft,
@@ -38,6 +48,8 @@ export default function ItemDetailsScreen() {
   const [expiryDate, setExpiryDate] = useState('');
   const [barcode, setBarcode] = useState('');
   const [status, setStatus] = useState('Active');
+  const [loadError, setLoadError] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
     async function loadItem() {
@@ -48,18 +60,11 @@ export default function ItemDetailsScreen() {
         return;
       }
 
+      setLoadError(false);
       try {
         // Hena bngeb el item bel id beta3o w bngeb el categories.
-        const savedItem = await db.getFirstAsync(
-          `SELECT Item.*, Category.name AS category
-           FROM Item
-           JOIN Category ON Item.categoryId = Category.id
-           WHERE Item.id = ?`,
-          itemId
-        );
-        const savedCategories = await db.getAllAsync(
-          'SELECT * FROM Category ORDER BY name'
-        );
+        const savedItem = await getItemById(db, itemId);
+        const savedCategories = await getAllCategories(db);
 
         if (!savedItem) {
           Alert.alert('Item Not Found', 'This item does not exist.', [
@@ -77,12 +82,12 @@ export default function ItemDetailsScreen() {
         setStatus(savedItem.status);
         setItemFound(true);
       } catch (_error) {
-        Alert.alert('Error', 'Could not load this item.');
+        setLoadError(true);
       }
     }
 
     loadItem();
-  }, [db, itemId]);
+  }, [db, itemId, reloadCount]);
 
   function decreaseQuantity() {
     if (quantity > 1) {
@@ -114,28 +119,22 @@ export default function ItemDetailsScreen() {
 
     try {
       // Hena bn7addet el item fel database.
-      await db.runAsync(
-        `UPDATE Item
-         SET name = ?, categoryId = ?, quantity = ?, expiryDate = ?, status = ?
-         WHERE id = ?`,
-        name.trim(),
-        selectedCategory.id,
+      await updateItem(db, itemId, {
+        name: name.trim(),
+        categoryId: selectedCategory.id,
         quantity,
-        databaseDate,
+        expiryDate: databaseDate,
         status,
-        itemId
-      );
+      });
 
       if (status === 'Active' && getDaysLeft(databaseDate) <= 7) {
-        await db.runAsync(
-          `INSERT OR IGNORE INTO Notification (itemId, notifyDate, isSent, isRead)
-           VALUES (?, ?, 1, 0)`,
-          itemId,
-          getTodayDatabaseDate()
-        );
+        await addItemNotification(db, itemId, getTodayDatabaseDate());
       } else {
-        await db.runAsync('DELETE FROM Notification WHERE itemId = ?', itemId);
+        await removeItemNotification(db, itemId);
       }
+
+      // Hena bn7addes el reminders 3ashan tetba3 el tare5 el gdeed.
+      await syncReminders(db);
 
       Alert.alert('Changes Saved', `"${name.trim()}" has been updated successfully!`, [
         { text: 'OK', onPress: () => router.back() },
@@ -157,7 +156,8 @@ export default function ItemDetailsScreen() {
           onPress: async () => {
             try {
               // Hena bnmsa7 el item w el notification beta3to.
-              await db.runAsync('DELETE FROM Item WHERE id = ?', itemId);
+              await removeItem(db, itemId);
+              await syncReminders(db);
               Alert.alert('Deleted', 'Item was removed.', [
                 { text: 'OK', onPress: () => router.back() },
               ]);
@@ -187,9 +187,16 @@ export default function ItemDetailsScreen() {
     return (
       <View style={styles.container}>
         <ScreenHeader title="Item Details" showBack={true} />
-        <View style={styles.messageContainer}>
-          <Text style={styles.messageText}>Loading item...</Text>
-        </View>
+        {loadError ? (
+          <StateView
+            title="Could not load this item"
+            message="Something went wrong while reading the database."
+            actionTitle="Retry"
+            onAction={() => setReloadCount(reloadCount + 1)}
+          />
+        ) : (
+          <StateView loading={true} message="Loading item..." />
+        )}
       </View>
     );
   }
@@ -266,7 +273,7 @@ export default function ItemDetailsScreen() {
               onPress={fillDateOneWeekFromNow}
               activeOpacity={0.7}
             >
-              <Text style={styles.calButtonText}>cal</Text>
+              <Text style={styles.calButtonText}>+7 days</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -336,18 +343,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    paddingHorizontal: 18,
+    paddingHorizontal: spacing.screen,
     paddingTop: 8,
     paddingBottom: 40,
-  },
-  messageContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  messageText: {
-    fontSize: 15,
-    color: colors.mutedText,
   },
   fieldGroup: {
     marginBottom: 16,
@@ -429,8 +427,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.primary,
     borderRadius: 14,
-    width: 54,
+    minWidth: 72,
     height: 54,
+    paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primarySoft,

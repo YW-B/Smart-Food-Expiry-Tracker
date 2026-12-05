@@ -4,13 +4,16 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { colors, cardShadow } from '@/constants/theme';
 
-export default function FoodItemCard({ item, onPress, badge, subtitle }) {
+export default function FoodItemCard({ item, onPress, badge, subtitle, badgeTone = 'default' }) {
+  const isDanger = badgeTone === 'danger';
 
   return (
     <TouchableOpacity
       style={styles.card}
       onPress={onPress}
       activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={subtitle ? `${item.name}, ${subtitle}` : item.name}
     >
       <View style={styles.contentContainer}>
         <Text style={styles.title} numberOfLines={1}>
@@ -22,8 +25,8 @@ export default function FoodItemCard({ item, onPress, badge, subtitle }) {
       </View>
 
       {badge ? (
-        <View style={styles.badgeContainer}>
-          <Text style={styles.badgeText}>{badge}</Text>
+        <View style={[styles.badgeContainer, isDanger && styles.badgeDanger]}>
+          <Text style={[styles.badgeText, isDanger && styles.badgeTextDanger]}>{badge}</Text>
         </View>
       ) : null}
     </TouchableOpacity>
@@ -72,5 +75,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: colors.primaryDark,
+  },
+  badgeDanger: {
+    backgroundColor: colors.dangerSoft,
+  },
+  badgeTextDanger: {
+    color: colors.danger,
   },
 });

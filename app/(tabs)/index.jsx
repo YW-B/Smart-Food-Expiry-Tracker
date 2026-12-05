@@ -5,38 +5,51 @@ import { useSQLiteContext } from 'expo-sqlite';
 import ScreenHeader from '@/components/ScreenHeader';
 import NumberCard from '@/components/NumberCard';
 import FoodItemCard from '@/components/FoodItemCard';
-import { colors, cardShadow } from '@/constants/theme';
+import StateView from '@/components/StateView';
+import { colors, cardShadow, spacing } from '@/constants/theme';
 import { getDaysLeft } from '@/utils/dateHelpers';
+import { getItemsByExpiry } from '@/database/itemDb';
+
+function getDaysText(daysLeft) {
+  if (daysLeft === 0) {
+    return 'expires today';
+  }
+  if (daysLeft === 1) {
+    return '1 day left';
+  }
+  return `${daysLeft} days left`;
+}
 
 export default function HomeScreen() {
   const db = useSQLiteContext();
   const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+
+  const loadItems = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
+    try {
+      // Hena bngeb a5er data 3ashan el Home yet7addet lama nerga3lo.
+      const savedItems = await getItemsByExpiry(db);
+
+      setItems(
+        savedItems.map((item) => ({
+          ...item,
+          daysLeft: getDaysLeft(item.expiryDate),
+        }))
+      );
+    } catch (_error) {
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [db]);
 
   useFocusEffect(
     useCallback(() => {
-      async function loadItems() {
-        try {
-          // Hena bngeb a5er data 3ashan el Home yet7addet lama nerga3lo.
-          const savedItems = await db.getAllAsync(`
-            SELECT Item.*, Category.name AS category
-            FROM Item
-            JOIN Category ON Item.categoryId = Category.id
-            ORDER BY Item.expiryDate
-          `);
-
-          setItems(
-            savedItems.map((item) => ({
-              ...item,
-              daysLeft: getDaysLeft(item.expiryDate),
-            }))
-          );
-        } catch (_error) {
-          setItems([]);
-        }
-      }
-
       loadItems();
-    }, [db])
+    }, [loadItems])
   );
 
   const expiringThisWeek = items.filter((item) => {
@@ -82,16 +95,38 @@ export default function HomeScreen() {
 
         <Text style={styles.sectionTitle}>Expiring This Week</Text>
 
+        {loading && items.length === 0 ? (
+          <StateView loading={true} message="Loading your items..." />
+        ) : null}
+
+        {loadError ? (
+          <StateView
+            title="Could not load your items"
+            message="Something went wrong while reading the database."
+            actionTitle="Retry"
+            onAction={loadItems}
+          />
+        ) : null}
+
+        {!loading && !loadError && items.length === 0 ? (
+          <StateView
+            title="No food items yet"
+            message="Add your first item to start tracking expiry dates."
+            actionTitle="Add Item"
+            onAction={() => router.push('/add-item')}
+          />
+        ) : null}
+
         {expiringThisWeek.map((item) => (
           <FoodItemCard
             key={item.id}
             item={item}
-            subtitle={`${item.category} - ${item.daysLeft} days`}
+            subtitle={`${item.category} - ${getDaysText(item.daysLeft)}`}
             onPress={() => openItem(item.id)}
           />
         ))}
 
-        {expiringThisWeek.length === 0 && (
+        {!loadError && items.length > 0 && expiringThisWeek.length === 0 && (
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyText}>No items expiring this week!</Text>
           </View>
@@ -117,7 +152,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    paddingHorizontal: 18,
+    paddingHorizontal: spacing.screen,
     paddingBottom: 100,
   },
   heroCard: {

@@ -22,3 +22,13 @@ export const cardShadow = {
   shadowRadius: 10,
   elevation: 2,
 };
+
+// Nafs el masafat fe kol el screens 3ashan el shakl yeb2a motanase2.
+export const spacing = {
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 24,
+  screen: 18,
+};

@@ -11,9 +11,17 @@ import {
 } from 'react-native';
 import ScreenHeader from '@/components/ScreenHeader';
 import SimpleButton from '@/components/SimpleButton';
+import StateView from '@/components/StateView';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { colors, cardShadow } from '@/constants/theme';
+import { colors, cardShadow, spacing } from '@/constants/theme';
+import {
+  addCategory,
+  categoryNameExists,
+  deleteCategory as removeCategory,
+  getCategoriesWithCount,
+  renameCategory,
+} from '@/database/categoryDb';
 
 export default function CategoriesScreen() {
   const db = useSQLiteContext();
@@ -22,20 +30,20 @@ export default function CategoriesScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [editingCategory, setEditingCategory] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   const loadCategories = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
     try {
       // Hena bngeb el categories ma3 3adad el items fel category.
-      const savedCategories = await db.getAllAsync(`
-        SELECT Category.id, Category.name, COUNT(Item.id) AS count
-        FROM Category
-        LEFT JOIN Item ON Category.id = Item.categoryId
-        GROUP BY Category.id, Category.name
-        ORDER BY Category.name
-      `);
+      const savedCategories = await getCategoriesWithCount(db);
       setCategories(savedCategories);
     } catch (_error) {
-      Alert.alert('Error', 'Could not load categories.');
+      setLoadError(true);
+    } finally {
+      setLoading(false);
     }
   }, [db]);
 
@@ -65,7 +73,7 @@ export default function CategoriesScreen() {
           onPress: async () => {
             try {
               // Hena bnmsa7 el category law mafihash items.
-              await db.runAsync('DELETE FROM Category WHERE id = ?', id);
+              await removeCategory(db, id);
               await loadCategories();
             } catch (_error) {
               Alert.alert('Error', 'Could not delete the category.');
@@ -97,9 +105,8 @@ export default function CategoriesScreen() {
     }
 
     try {
-      const duplicate = await db.getFirstAsync(
-        `SELECT id FROM Category
-         WHERE name = ? COLLATE NOCASE AND id != ?`,
+      const duplicate = await categoryNameExists(
+        db,
         cleanName,
         editingCategory ? editingCategory.id : 0
       );
@@ -111,14 +118,10 @@ export default function CategoriesScreen() {
 
       if (editingCategory) {
         // Hena bn8ayar esm el category fel database.
-        await db.runAsync(
-          'UPDATE Category SET name = ? WHERE id = ?',
-          cleanName,
-          editingCategory.id
-        );
+        await renameCategory(db, editingCategory.id, cleanName);
       } else {
         // Hena bnzawed category gdeeda fel database.
-        await db.runAsync('INSERT INTO Category (name) VALUES (?)', cleanName);
+        await addCategory(db, cleanName);
       }
 
       await loadCategories();
@@ -135,6 +138,26 @@ export default function CategoriesScreen() {
       <ScreenHeader title="Categories" showBack={true} />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
+        {loading && categories.length === 0 ? (
+          <StateView loading={true} message="Loading categories..." />
+        ) : null}
+
+        {loadError ? (
+          <StateView
+            title="Could not load categories"
+            message="Something went wrong while reading the database."
+            actionTitle="Retry"
+            onAction={loadCategories}
+          />
+        ) : null}
+
+        {!loading && !loadError && categories.length === 0 ? (
+          <StateView
+            title="No categories yet"
+            message="Tap Add Category to create your first one."
+          />
+        ) : null}
+
         {categories.map((category) => (
           <View key={category.id} style={styles.categoryCard}>
             <Text style={styles.categoryTitle}>
@@ -146,14 +169,14 @@ export default function CategoriesScreen() {
                 style={styles.actionButton}
                 onPress={() => openEditCategory(category)}
               >
-                <Text style={styles.actionButtonText}>edit</Text>
+                <Text style={styles.actionButtonText}>Edit</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
                 style={[styles.actionButton, styles.deleteActionButton]}
                 onPress={() => deleteCategory(category.id, category.name, category.count)}
               >
-                <Text style={[styles.actionButtonText, styles.deleteActionText]}>del</Text>
+                <Text style={[styles.actionButtonText, styles.deleteActionText]}>Delete</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -216,7 +239,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    paddingHorizontal: 18,
+    paddingHorizontal: spacing.screen,
     paddingTop: 8,
     paddingBottom: 24,
   },
@@ -247,8 +270,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 10,
-    paddingVertical: 7,
-    paddingHorizontal: 11,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
     marginLeft: 8,
     backgroundColor: colors.primarySoft,
   },
@@ -307,8 +331,10 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modalBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: 10,
-    paddingHorizontal: 18,
+    paddingHorizontal: spacing.screen,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
