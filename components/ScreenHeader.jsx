@@ -7,13 +7,6 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, cardShadow } from '@/constants/theme';
 
-/**
- * ScreenHeader
- * @param {string} title - Title text in the center
- * @param {boolean} showBack - Whether to show the back arrow button
- * @param {function} onBack - Optional custom back action; defaults to router.back()
- * @param {React.ReactNode} rightElement - Optional element on the right (e.g. action badge or button)
- */
 export default function ScreenHeader({
   title,
   showBack = false,
@@ -51,7 +44,7 @@ export default function ScreenHeader({
             {title}
           </Text>
         </View>
- 
+
         {/* El makan da le ay action 3al yemeen aw space fady. */}
         <View style={[styles.sideSlot, styles.rightSlot]}>
           {rightElement}
@@ -81,9 +74,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,

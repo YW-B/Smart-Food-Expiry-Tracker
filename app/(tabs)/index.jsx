@@ -10,6 +10,16 @@ import { colors, cardShadow, spacing } from '@/constants/theme';
 import { getDaysLeft } from '@/utils/dateHelpers';
 import { getItemsByExpiry } from '@/database/itemDb';
 
+function getDaysText(daysLeft) {
+  if (daysLeft === 0) {
+    return 'expires today';
+  }
+  if (daysLeft === 1) {
+    return '1 day left';
+  }
+  return `${daysLeft} days left`;
+}
+
 export default function HomeScreen() {
   const db = useSQLiteContext();
   const [items, setItems] = useState([]);
@@ -111,7 +121,7 @@ export default function HomeScreen() {
           <FoodItemCard
             key={item.id}
             item={item}
-            subtitle={`${item.category} - ${item.daysLeft} days`}
+            subtitle={`${item.category} - ${getDaysText(item.daysLeft)}`}
             onPress={() => openItem(item.id)}
           />
         ))}

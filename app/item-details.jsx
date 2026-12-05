@@ -14,7 +14,7 @@ import SimpleInput from '@/components/SimpleInput';
 import SimpleButton from '@/components/SimpleButton';
 import SimplePickerModal from '@/components/SimplePickerModal';
 import StateView from '@/components/StateView';
-import { colors, cardShadow } from '@/constants/theme';
+import { colors, cardShadow, spacing } from '@/constants/theme';
 import {
   addItemNotification,
   deleteItem as removeItem,
@@ -268,7 +268,7 @@ export default function ItemDetailsScreen() {
               onPress={fillDateOneWeekFromNow}
               activeOpacity={0.7}
             >
-              <Text style={styles.calButtonText}>cal</Text>
+              <Text style={styles.calButtonText}>+7 days</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -338,7 +338,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    paddingHorizontal: 18,
+    paddingHorizontal: spacing.screen,
     paddingTop: 8,
     paddingBottom: 40,
   },
@@ -422,8 +422,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.primary,
     borderRadius: 14,
-    width: 54,
+    minWidth: 72,
     height: 54,
+    paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primarySoft,

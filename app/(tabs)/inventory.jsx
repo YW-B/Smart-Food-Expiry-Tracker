@@ -134,6 +134,7 @@ export default function InventoryScreen() {
         item={item}
         subtitle={`${item.category} - ${item.displayExpiryDate} - Qty ${item.quantity}`}
         badge={badgeText}
+        badgeTone={item.daysLeft < 0 ? 'danger' : 'default'}
         onPress={() => openItem(item.id)}
       />
     );

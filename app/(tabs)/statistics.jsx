@@ -11,7 +11,7 @@ import NumberCard from '@/components/NumberCard';
 import StateView from '@/components/StateView';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { colors, cardShadow } from '@/constants/theme';
+import { colors, cardShadow, spacing } from '@/constants/theme';
 import { getFinishedItemsSince } from '@/database/statsDb';
 
 const periods = ['Week', 'Month', 'Year'];
@@ -256,7 +256,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    paddingHorizontal: 18,
+    paddingHorizontal: spacing.screen,
     paddingTop: 6,
     paddingBottom: 40,
   },

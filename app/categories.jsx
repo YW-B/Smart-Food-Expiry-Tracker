@@ -14,7 +14,7 @@ import SimpleButton from '@/components/SimpleButton';
 import StateView from '@/components/StateView';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { colors, cardShadow } from '@/constants/theme';
+import { colors, cardShadow, spacing } from '@/constants/theme';
 import {
   addCategory,
   categoryNameExists,
@@ -169,14 +169,14 @@ export default function CategoriesScreen() {
                 style={styles.actionButton}
                 onPress={() => openEditCategory(category)}
               >
-                <Text style={styles.actionButtonText}>edit</Text>
+                <Text style={styles.actionButtonText}>Edit</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
                 style={[styles.actionButton, styles.deleteActionButton]}
                 onPress={() => deleteCategory(category.id, category.name, category.count)}
               >
-                <Text style={[styles.actionButtonText, styles.deleteActionText]}>del</Text>
+                <Text style={[styles.actionButtonText, styles.deleteActionText]}>Delete</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -239,7 +239,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    paddingHorizontal: 18,
+    paddingHorizontal: spacing.screen,
     paddingTop: 8,
     paddingBottom: 24,
   },
@@ -270,8 +270,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 10,
-    paddingVertical: 7,
-    paddingHorizontal: 11,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
     marginLeft: 8,
     backgroundColor: colors.primarySoft,
   },
@@ -330,8 +331,10 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modalBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: 10,
-    paddingHorizontal: 18,
+    paddingHorizontal: spacing.screen,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
