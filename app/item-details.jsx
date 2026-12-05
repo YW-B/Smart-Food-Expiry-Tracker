@@ -23,6 +23,7 @@ import {
   updateItem,
 } from '@/database/itemDb';
 import { getAllCategories } from '@/database/categoryDb';
+import { syncReminders } from '@/utils/reminders';
 import {
   getDatabaseDate,
   getDaysLeft,
@@ -132,6 +133,9 @@ export default function ItemDetailsScreen() {
         await removeItemNotification(db, itemId);
       }
 
+      // Hena bn7addes el reminders 3ashan tetba3 el tare5 el gdeed.
+      await syncReminders(db);
+
       Alert.alert('Changes Saved', `"${name.trim()}" has been updated successfully!`, [
         { text: 'OK', onPress: () => router.back() },
       ]);
@@ -153,6 +157,7 @@ export default function ItemDetailsScreen() {
             try {
               // Hena bnmsa7 el item w el notification beta3to.
               await removeItem(db, itemId);
+              await syncReminders(db);
               Alert.alert('Deleted', 'Item was removed.', [
                 { text: 'OK', onPress: () => router.back() },
               ]);
