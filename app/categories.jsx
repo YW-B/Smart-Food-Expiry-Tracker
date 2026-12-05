@@ -14,6 +14,13 @@ import SimpleButton from '@/components/SimpleButton';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { colors, cardShadow } from '@/constants/theme';
+import {
+  addCategory,
+  categoryNameExists,
+  deleteCategory as removeCategory,
+  getCategoriesWithCount,
+  renameCategory,
+} from '@/database/categoryDb';
 
 export default function CategoriesScreen() {
   const db = useSQLiteContext();
@@ -26,13 +33,7 @@ export default function CategoriesScreen() {
   const loadCategories = useCallback(async () => {
     try {
       // Hena bngeb el categories ma3 3adad el items fel category.
-      const savedCategories = await db.getAllAsync(`
-        SELECT Category.id, Category.name, COUNT(Item.id) AS count
-        FROM Category
-        LEFT JOIN Item ON Category.id = Item.categoryId
-        GROUP BY Category.id, Category.name
-        ORDER BY Category.name
-      `);
+      const savedCategories = await getCategoriesWithCount(db);
       setCategories(savedCategories);
     } catch (_error) {
       Alert.alert('Error', 'Could not load categories.');
@@ -65,7 +66,7 @@ export default function CategoriesScreen() {
           onPress: async () => {
             try {
               // Hena bnmsa7 el category law mafihash items.
-              await db.runAsync('DELETE FROM Category WHERE id = ?', id);
+              await removeCategory(db, id);
               await loadCategories();
             } catch (_error) {
               Alert.alert('Error', 'Could not delete the category.');
@@ -97,9 +98,8 @@ export default function CategoriesScreen() {
     }
 
     try {
-      const duplicate = await db.getFirstAsync(
-        `SELECT id FROM Category
-         WHERE name = ? COLLATE NOCASE AND id != ?`,
+      const duplicate = await categoryNameExists(
+        db,
         cleanName,
         editingCategory ? editingCategory.id : 0
       );
@@ -111,14 +111,10 @@ export default function CategoriesScreen() {
 
       if (editingCategory) {
         // Hena bn8ayar esm el category fel database.
-        await db.runAsync(
-          'UPDATE Category SET name = ? WHERE id = ?',
-          cleanName,
-          editingCategory.id
-        );
+        await renameCategory(db, editingCategory.id, cleanName);
       } else {
         // Hena bnzawed category gdeeda fel database.
-        await db.runAsync('INSERT INTO Category (name) VALUES (?)', cleanName);
+        await addCategory(db, cleanName);
       }
 
       await loadCategories();

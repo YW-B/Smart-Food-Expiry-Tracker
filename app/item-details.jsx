@@ -15,6 +15,14 @@ import SimpleButton from '@/components/SimpleButton';
 import SimplePickerModal from '@/components/SimplePickerModal';
 import { colors, cardShadow } from '@/constants/theme';
 import {
+  addItemNotification,
+  deleteItem as removeItem,
+  getItemById,
+  removeItemNotification,
+  updateItem,
+} from '@/database/itemDb';
+import { getAllCategories } from '@/database/categoryDb';
+import {
   getDatabaseDate,
   getDaysLeft,
   getDisplayDate,
@@ -50,16 +58,8 @@ export default function ItemDetailsScreen() {
 
       try {
         // Hena bngeb el item bel id beta3o w bngeb el categories.
-        const savedItem = await db.getFirstAsync(
-          `SELECT Item.*, Category.name AS category
-           FROM Item
-           JOIN Category ON Item.categoryId = Category.id
-           WHERE Item.id = ?`,
-          itemId
-        );
-        const savedCategories = await db.getAllAsync(
-          'SELECT * FROM Category ORDER BY name'
-        );
+        const savedItem = await getItemById(db, itemId);
+        const savedCategories = await getAllCategories(db);
 
         if (!savedItem) {
           Alert.alert('Item Not Found', 'This item does not exist.', [
@@ -114,27 +114,18 @@ export default function ItemDetailsScreen() {
 
     try {
       // Hena bn7addet el item fel database.
-      await db.runAsync(
-        `UPDATE Item
-         SET name = ?, categoryId = ?, quantity = ?, expiryDate = ?, status = ?
-         WHERE id = ?`,
-        name.trim(),
-        selectedCategory.id,
+      await updateItem(db, itemId, {
+        name: name.trim(),
+        categoryId: selectedCategory.id,
         quantity,
-        databaseDate,
+        expiryDate: databaseDate,
         status,
-        itemId
-      );
+      });
 
       if (status === 'Active' && getDaysLeft(databaseDate) <= 7) {
-        await db.runAsync(
-          `INSERT OR IGNORE INTO Notification (itemId, notifyDate, isSent, isRead)
-           VALUES (?, ?, 1, 0)`,
-          itemId,
-          getTodayDatabaseDate()
-        );
+        await addItemNotification(db, itemId, getTodayDatabaseDate());
       } else {
-        await db.runAsync('DELETE FROM Notification WHERE itemId = ?', itemId);
+        await removeItemNotification(db, itemId);
       }
 
       Alert.alert('Changes Saved', `"${name.trim()}" has been updated successfully!`, [
@@ -157,7 +148,7 @@ export default function ItemDetailsScreen() {
           onPress: async () => {
             try {
               // Hena bnmsa7 el item w el notification beta3to.
-              await db.runAsync('DELETE FROM Item WHERE id = ?', itemId);
+              await removeItem(db, itemId);
               Alert.alert('Deleted', 'Item was removed.', [
                 { text: 'OK', onPress: () => router.back() },
               ]);

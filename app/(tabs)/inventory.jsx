@@ -13,6 +13,7 @@ import ScreenHeader from '@/components/ScreenHeader';
 import FoodItemCard from '@/components/FoodItemCard';
 import { colors, cardShadow } from '@/constants/theme';
 import { getCardDate, getDaysLeft } from '@/utils/dateHelpers';
+import { getAllItems } from '@/database/itemDb';
 
 const filterOptions = [
   { label: 'All', value: 'all' },
@@ -33,11 +34,7 @@ export default function InventoryScreen() {
       async function loadItems() {
         try {
           // Hena bngeb el items ma3 esm el category mn el database.
-          const savedItems = await db.getAllAsync(`
-            SELECT Item.*, Category.name AS category
-            FROM Item
-            JOIN Category ON Item.categoryId = Category.id
-          `);
+          const savedItems = await getAllItems(db);
 
           const readyItems = savedItems.map((item) => ({
             ...item,

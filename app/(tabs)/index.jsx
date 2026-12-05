@@ -7,6 +7,7 @@ import NumberCard from '@/components/NumberCard';
 import FoodItemCard from '@/components/FoodItemCard';
 import { colors, cardShadow } from '@/constants/theme';
 import { getDaysLeft } from '@/utils/dateHelpers';
+import { getItemsByExpiry } from '@/database/itemDb';
 
 export default function HomeScreen() {
   const db = useSQLiteContext();
@@ -17,12 +18,7 @@ export default function HomeScreen() {
       async function loadItems() {
         try {
           // Hena bngeb a5er data 3ashan el Home yet7addet lama nerga3lo.
-          const savedItems = await db.getAllAsync(`
-            SELECT Item.*, Category.name AS category
-            FROM Item
-            JOIN Category ON Item.categoryId = Category.id
-            ORDER BY Item.expiryDate
-          `);
+          const savedItems = await getItemsByExpiry(db);
 
           setItems(
             savedItems.map((item) => ({

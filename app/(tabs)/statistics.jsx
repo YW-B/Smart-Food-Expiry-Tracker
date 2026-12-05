@@ -11,6 +11,7 @@ import NumberCard from '@/components/NumberCard';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { colors, cardShadow } from '@/constants/theme';
+import { getFinishedItemsSince } from '@/database/statsDb';
 
 const periods = ['Week', 'Month', 'Year'];
 
@@ -83,11 +84,7 @@ export default function StatisticsScreen() {
   const loadStatistics = useCallback(async () => {
     try {
       // Hena bngeb el consumed wel discarded 7asab el period.
-      const items = await db.getAllAsync(
-        `SELECT status, createdAt FROM Item
-         WHERE status IN ('Consumed', 'Discarded') AND createdAt >= ?`,
-        getPeriodStart(selectedPeriod)
-      );
+      const items = await getFinishedItemsSince(db, getPeriodStart(selectedPeriod));
       const consumed = items.filter((item) => item.status === 'Consumed').length;
       const discarded = items.filter((item) => item.status === 'Discarded').length;
       const total = consumed + discarded;
