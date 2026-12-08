@@ -35,9 +35,22 @@ export default function NearbyStoresScreen() {
         return;
       }
 
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      // Law el GPS mageebsh location, bnest3mel a5er location ma3roof.
+      let position = null;
+      try {
+        position = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+      } catch (_locationError) {
+        position = await Location.getLastKnownPositionAsync();
+      }
+
+      if (!position) {
+        setErrorMessage('Could not get your location. Turn on location (GPS) and try again.');
+        setStatus('error');
+        return;
+      }
+
       const { latitude, longitude } = position.coords;
       setUserLocation({ latitude, longitude });
 
@@ -57,7 +70,8 @@ export default function NearbyStoresScreen() {
       if (error.message === 'MISSING_KEY') {
         setErrorMessage('The Google Maps API key is missing. Add it to the .env.local file and restart the app.');
       } else {
-        setErrorMessage('Could not load nearby supermarkets. Check your internet connection and try again.');
+        console.warn('Nearby supermarkets error:', error.message);
+        setErrorMessage(`Could not load nearby supermarkets. ${error.message}`);
       }
       setStatus('error');
     }
