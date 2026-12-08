@@ -6,6 +6,7 @@ import ScreenHeader from '@/components/ScreenHeader';
 import NumberCard from '@/components/NumberCard';
 import FoodItemCard from '@/components/FoodItemCard';
 import StateView from '@/components/StateView';
+import SimpleButton from '@/components/SimpleButton';
 import { colors, cardShadow, spacing } from '@/constants/theme';
 import { getDaysLeft } from '@/utils/dateHelpers';
 import { getItemsByExpiry } from '@/database/itemDb';
@@ -93,6 +94,13 @@ export default function HomeScreen() {
           <NumberCard label="Total Items:" value={items.length} />
         </View>
 
+        <SimpleButton
+          title="Find Nearby Supermarkets"
+          variant="secondary"
+          onPress={() => router.push('/nearby-stores')}
+          style={styles.storesButton}
+        />
+
         <Text style={styles.sectionTitle}>Expiring This Week</Text>
 
         {loading && items.length === 0 ? (
@@ -147,6 +155,9 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  storesButton: {
+    marginBottom: spacing.lg,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,
