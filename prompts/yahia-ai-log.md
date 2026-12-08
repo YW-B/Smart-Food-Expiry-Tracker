@@ -109,3 +109,24 @@ Branch: yahia-phase2. Full prompt text: prompts/yahia-god-prompt.md
 ## Not finished / needs from teammate
 - Not run on a real phone or emulator yet. Scanner, torch and permission flow must be checked on a device.
 - Integration steps after merging with mostafa-phase2 are listed in the merge guide of the prompt (syncReminders in item-details, defaultSort setting).
+
+## Entry 8 - Section Y8 - Google Maps: nearby supermarkets
+- Date: [human fills]
+- Tool: [human fills]
+- Prompt used:
+  > In our Smart Food Expiry Tracker app (Expo SDK 58, React Native, JavaScript .jsx, Expo Router, expo-sqlite), add a "Nearby Supermarkets" screen that uses a Google API. Use expo-location to get the phone's position and the Google Places API (New) Nearby Search web service to find supermarkets and grocery stores within 3 km, nearest first. Put the HTTP call in services/placesApi.js with a function that builds the request body, a function that turns the response into simple store objects, and one async function that sends the request with the key in the X-Goog-Api-Key header and a field mask for id, name, address and location. Read the key from EXPO_PUBLIC_GOOGLE_MAPS_API_KEY in .env.local (never commit the key) and throw MISSING_KEY if it is empty. Put the distance calculation in utils/distance.js. The screen app/nearby-stores.jsx shows a react-native-maps MapView with a marker per store and a FlatList under it with the name, address, distance and a button that opens Google Maps directions. Handle location permission denied, missing key, network errors and no results with our StateView component and a Retry button. Add a button on the Home screen to open it. Write Jest tests for the request body, the parsing, the headers, the missing key and the error message, using a mocked fetch. Reuse ScreenHeader, StateView and constants/theme.js, short comments only, no git commands.
+- Output:
+  - services/placesApi.js (new): buildNearbyBody, parsePlaces, searchNearbySupermarkets
+  - utils/distance.js (new): getDistanceKm (Haversine), formatDistance
+  - app/nearby-stores.jsx (new): location permission, map with markers, store list, directions button, loading / denied / error / empty states
+  - app/(tabs)/index.jsx: "Find Nearby Supermarkets" button
+  - app/_layout.tsx: nearby-stores route
+  - app.json: expo-location plugin with a location permission message
+  - app.config.js (new): passes the key to the react-native-maps plugin for builds
+  - .env.example (new): shows the variable name; the real key stays in .env.local, which is ignored by Git
+  - package.json, package-lock.json: react-native-maps 1.29.11, expo-location ~58.0.19 (versions from Expo SDK 58's bundled module list)
+  - __tests__/placesApi.test.js (6 tests), __tests__/distance.test.js (4 tests)
+- Verification done: npm test: 5 suites, 47 tests passed. npx expo lint and npx tsc --noEmit: no problems. npx expo config resolved both plugins and the key. npx expo export --platform android: bundle built successfully. Not yet run on a device with a real key.
+- Changes by me after the AI: The first version loaded the stores inside useEffect, which ESLint flagged (react-hooks/set-state-in-effect); it was changed to useFocusEffect like the other screens. [add your own changes]
+- Manual checks I did: [human fills]
+- Why this approach: The brief requires a Google API. Finding nearby supermarkets fits the app because users often need to replace food that expired, and the Places API returns real shops with their location. Keeping the HTTP call in services/ keeps the screen free of API code, the same as SQL in database/.
