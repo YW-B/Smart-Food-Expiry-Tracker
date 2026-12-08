@@ -130,3 +130,17 @@ Branch: yahia-phase2. Full prompt text: prompts/yahia-god-prompt.md
 - Changes by me after the AI: The first version loaded the stores inside useEffect, which ESLint flagged (react-hooks/set-state-in-effect); it was changed to useFocusEffect like the other screens. [add your own changes]
 - Manual checks I did: [human fills]
 - Why this approach: The brief requires a Google API. Finding nearby supermarkets fits the app because users often need to replace food that expired, and the Places API returns real shops with their location. Keeping the HTTP call in services/ keeps the screen free of API code, the same as SQL in database/.
+
+## Entry 9 - Section Y9 - Fix: nearby supermarkets error on the emulator
+- Date: [human fills]
+- Tool: [human fills]
+- Prompt used:
+  > On the Android emulator the Nearby Supermarkets screen shows "Could not load nearby supermarkets. Check your internet connection" even though the location is set to Madinaty in the emulator's extended controls. The message hides the real cause. Make the screen show the real error, use getLastKnownPositionAsync if getCurrentPositionAsync fails and show a clear message if there is no location at all, and if the Places API (New) request is refused, try the older Nearby Search endpoint (maps/api/place/nearbysearch/json) with the same key before failing. Update the Jest tests for both paths.
+- Output:
+  - app/nearby-stores.jsx: falls back to the last known location; separate message when there is no location; shows the real error and logs it to the terminal with console.warn
+  - services/placesApi.js: parseLegacyPlaces and a fallback to the older Nearby Search endpoint when the new one fails; both error messages are passed to the screen if both fail
+  - __tests__/placesApi.test.js: tests for the legacy parser, the fallback and the combined error (now 9 tests)
+- Verification done: npm test: 5 suites, 49 tests passed. npx expo lint: no problems. [retest on the emulator]
+- Changes by me after the AI: [human fills]
+- Manual checks I did: [human fills]
+- Why this approach: A generic message made the problem impossible to diagnose; showing Google's own message tells us whether the key, the API or the location is the problem.

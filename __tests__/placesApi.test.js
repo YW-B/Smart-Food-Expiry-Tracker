@@ -1,4 +1,9 @@
-import { buildNearbyBody, parsePlaces, searchNearbySupermarkets } from '@/services/placesApi';
+import {
+  buildNearbyBody,
+  parseLegacyPlaces,
+  parsePlaces,
+  searchNearbySupermarkets,
+} from '@/services/placesApi';
 
 const sampleResponse = {
   places: [
@@ -45,6 +50,20 @@ describe('parsePlaces', () => {
   });
 });
 
+describe('parseLegacyPlaces', () => {
+  test('reads the older response format', () => {
+    const data = {
+      results: [
+        { place_id: 'p1', name: 'Shop', vicinity: 'Street 1', geometry: { location: { lat: 1, lng: 2 } } },
+        { place_id: 'p2', name: 'No geometry' },
+      ],
+    };
+    expect(parseLegacyPlaces(data)).toEqual([
+      { id: 'p1', name: 'Shop', address: 'Street 1', latitude: 1, longitude: 2 },
+    ]);
+  });
+});
+
 describe('searchNearbySupermarkets', () => {
   afterEach(() => {
     delete global.fetch;
@@ -73,13 +92,52 @@ describe('searchNearbySupermarkets', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  test('passes the Google error message to the screen', async () => {
-    global.fetch = jest.fn().mockResolvedValue({
-      ok: false,
-      status: 403,
-      json: () => Promise.resolve({ error: { message: 'API key not valid.' } }),
-    });
+  test('falls back to the older Places endpoint when the new one is refused', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        json: () => Promise.resolve({ error: { message: 'Places API (New) is not enabled.' } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            status: 'OK',
+            results: [
+              {
+                place_id: 'legacy1',
+                name: 'Old Market',
+                vicinity: 'Madinaty',
+                geometry: { location: { lat: 30.1, lng: 31.64 } },
+              },
+            ],
+          }),
+      });
 
-    await expect(searchNearbySupermarkets(30.04, 31.23, 'bad-key')).rejects.toThrow('API key not valid.');
+    const stores = await searchNearbySupermarkets(30.1, 31.64, 'test-key');
+
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(global.fetch.mock.calls[1][0]).toContain('maps/api/place/nearbysearch/json');
+    expect(stores[0].name).toBe('Old Market');
+  });
+
+  test('passes both Google error messages to the screen when both fail', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        json: () => Promise.resolve({ error: { message: 'API key not valid.' } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ status: 'REQUEST_DENIED', error_message: 'Denied.' }),
+      });
+
+    await expect(searchNearbySupermarkets(30.04, 31.23, 'bad-key')).rejects.toThrow(
+      'Google Places: API key not valid. / Denied.'
+    );
   });
 });
