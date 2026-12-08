@@ -33,6 +33,7 @@ export default function RootLayout() {
           <Stack.Screen name="scanner" options={{ headerShown: false }} />
           <Stack.Screen name="item-details" options={{ headerShown: false }} />
           <Stack.Screen name="categories" options={{ headerShown: false }} />
+          <Stack.Screen name="nearby-stores" options={{ headerShown: false }} />
         </Stack>
       </ThemeProvider>
     </SQLiteProvider>
